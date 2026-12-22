@@ -2,6 +2,7 @@
 
 import { useState, useEffect, Suspense } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
+import LegalFooter from "@/components/legal-footer"
 
 function ResetPasswordContent() {
     const router = useRouter()
@@ -98,6 +99,7 @@ function ResetPasswordContent() {
                         </button>
                     </div>
                 </div>
+                <LegalFooter />
             </div>
         )
     }
@@ -209,6 +211,7 @@ function ResetPasswordContent() {
                     </div>
                 </div>
             </div>
+            <LegalFooter />
         </div>
     )
 }
@@ -250,7 +253,7 @@ const RP_CSS = `
 .rp-root{
   --ink:#15181C; --paper:#F6F5F1; --muted:#5B6169; --teal:#0C8B99; --teal-2:#0C8B99; --line:#E4E1D9;
   --serif:var(--font-fraunces),Georgia,serif; --sans:var(--font-geist),ui-sans-serif,system-ui,sans-serif;
-  position:absolute; inset:0; height:100vh; overflow-y:auto;
+  position:absolute; inset:0; height:100vh; overflow-y:auto; display:flex; flex-direction:column;
   background:radial-gradient(1100px 560px at 82% -10%, rgba(12,139,153,.08), transparent 60%), var(--paper);
   color:var(--ink); font-family:var(--sans); letter-spacing:-.011em;
 }
@@ -267,7 +270,7 @@ const RP_CSS = `
 .rp-brand{position:absolute; top:22px; left:24px; display:inline-flex; align-items:center; gap:9px; text-decoration:none; z-index:2;}
 .rp-logo{height:24px; width:auto; opacity:.95;}
 .rp-brand-name{font-family:var(--serif); font-weight:500; font-size:17px; letter-spacing:-.02em; color:var(--ink);}
-.rp-shell{min-height:100%; display:flex; align-items:center; justify-content:center; padding:96px 24px 48px;}
+.rp-shell{flex:1 0 auto; display:flex; align-items:center; justify-content:center; padding:96px 24px 48px;}
 .rp-card{width:100%; max-width:420px; display:flex; flex-direction:column; gap:20px;
   background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:32px 30px;
   box-shadow:0 10px 30px -18px rgba(21,24,28,.18);}

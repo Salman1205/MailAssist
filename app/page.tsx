@@ -18,6 +18,7 @@ import AnalyticsDashboard from "@/components/analytics-dashboard"
 import ComposeView from "@/components/compose-view"
 import TeamManagement from "@/components/team-management"
 import DepartmentsView from "@/components/departments-view"
+import LegalFooter from "@/components/legal-footer"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { User, Sparkles } from "lucide-react"
@@ -48,7 +49,7 @@ function PageContent() {
     // Restore last active view from localStorage
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('activeView')
-      if (saved && ['inbox', 'sent', 'spam', 'trash', 'drafts', 'tickets', 'quick-replies', 'compose', 'settings', 'ai-settings', 'analytics', 'user-management', 'team'].includes(saved)) {
+      if (saved && ['inbox', 'sent', 'spam', 'trash', 'drafts', 'tickets', 'quick-replies', 'compose', 'settings', 'ai-settings', 'analytics', 'user-management', 'team', 'departments', 'users'].includes(saved)) {
         return saved as View
       }
     }
@@ -952,6 +953,19 @@ function PageContent() {
     }
   }
 
+  const navigateTo = (view: View) => {
+    // Drop the open ticket from the URL so it can't pull the user back to it
+    const params = new URLSearchParams(window.location.search)
+    if (params.has('ticketId')) {
+      params.delete('ticketId')
+      const query = params.toString()
+      window.history.replaceState(null, '', query ? `${window.location.pathname}?${query}` : window.location.pathname)
+    }
+    // Remount so the list is fetched fresh
+    if (view === 'tickets') setTicketsVersion(v => v + 1)
+    setActiveView(view)
+  }
+
   const renderMobileTabs = () => {
     if (!isConnected) return null
 
@@ -980,13 +994,7 @@ function PageContent() {
           {tabs.map((tab) => (
             <button
               key={tab.id}
-              onClick={() => {
-                // CRITICAL: Force fresh ticket data when navigating to tickets page
-                if (tab.id === 'tickets') {
-                  setTicketsVersion(v => v + 1)
-                }
-                setActiveView(tab.id)
-              }}
+              onClick={() => navigateTo(tab.id)}
               className={`flex-1 py-3 text-sm font-medium ${activeView === tab.id ? "text-primary border-b-2 border-primary" : "text-muted-foreground"
                 }`}
             >
@@ -1121,7 +1129,8 @@ function PageContent() {
       {/* Only show full layout if user is selected, otherwise show UserSelector in a centered card */}
       {/* Don't show main layout while checking auth to prevent double spinners */}
       {(!isConnected || !currentUserId || checkingAuth || (checkingUser && !currentUser)) ? (
-        <div className="flex h-screen w-screen items-center justify-center bg-background text-foreground">
+        <div className="flex h-screen w-screen flex-col overflow-y-auto bg-background text-foreground">
+          <div className="flex flex-1 items-center justify-center">
           <div className="max-w-md w-full">
             {checkingAuth || checkingUser ? (
               <div className="flex items-center justify-center h-full">
@@ -1148,19 +1157,15 @@ function PageContent() {
               />
             )}
           </div>
+          </div>
+          <LegalFooter />
         </div>
       ) : (
         <div className="flex h-screen bg-background text-foreground overflow-x-hidden">
           {isConnected && (
             <Sidebar
               activeView={activeView}
-              setActiveView={(view) => {
-                // CRITICAL: Force fresh ticket data when navigating to tickets page
-                if (view === 'tickets') {
-                  setTicketsVersion(v => v + 1)
-                }
-                setActiveView(view)
-              }}
+              setActiveView={navigateTo}
               onLogout={handleLogout}
               currentUser={currentUser}
             />
@@ -1181,6 +1186,7 @@ function PageContent() {
             <main className="flex-1 overflow-auto min-h-0">
               {renderView()}
             </main>
+            <LegalFooter className="border-t border-border" />
           </div>
         </div>
       )}

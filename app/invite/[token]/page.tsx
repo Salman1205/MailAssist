@@ -3,6 +3,7 @@
 import { useEffect, useState, Suspense } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { Lock, Eye, EyeOff, CheckCircle2, Mail, Building2, UserPlus, XCircle } from "lucide-react"
+import LegalFooter from "@/components/legal-footer"
 
 /* Shared branded frame — matches /welcome, /auth/landing and error.tsx (logo, Fraunces, teal). */
 function InviteFrame({ children }: { children: React.ReactNode }) {
@@ -15,6 +16,7 @@ function InviteFrame({ children }: { children: React.ReactNode }) {
         <span className="inv-word">MailAssist</span>
       </a>
       <main className="inv-center">{children}</main>
+      <LegalFooter className="relative z-[2]" />
     </div>
   )
 }

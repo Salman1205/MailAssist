@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { useTheme } from "next-themes"
 import { ArrowRight, ArrowUpRight, Check, Moon, Sun } from "lucide-react"
+import LegalFooter from "@/components/legal-footer"
 
 export default function WelcomePage() {
   const [connecting, setConnecting] = useState(false)
@@ -235,6 +236,7 @@ export default function WelcomePage() {
         <span className="ma-brand"><img src="/amanii_logo.png" alt="MailAssist" className="ma-logo" /> MailAssist</span>
         <span className="ma-foot-r">The shared inbox that never misses.</span>
       </footer>
+      <LegalFooter className="pb-8" />
     </div>
   )
 }

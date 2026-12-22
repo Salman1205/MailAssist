@@ -7,6 +7,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDepartmentUsers, assignUserToDepartment, getDepartmentById } from '@/lib/departments';
 import { getCurrentUser } from '@/lib/session';
+import { getAllUsers } from '@/lib/users';
 
 export async function GET(
     request: NextRequest,
@@ -111,12 +112,28 @@ export async function POST(
             );
         }
 
+        // Only people on this account may be assigned
+        const team = await getAllUsers(currentUser.businessId);
+        const teamIds = new Set(team.map(member => member.id));
+        if (!userIds.every(userId => teamIds.has(userId))) {
+            return NextResponse.json(
+                { error: 'One or more users are not on your team' },
+                { status: 400 }
+            );
+        }
+
         // Assign each user to the department
         const results = await Promise.all(
             userIds.map(userId => assignUserToDepartment(userId, id))
         );
 
         const successCount = results.filter(r => r).length;
+        if (successCount < userIds.length) {
+            return NextResponse.json(
+                { error: `Only ${successCount} of ${userIds.length} users could be assigned. Please try again.` },
+                { status: 500 }
+            );
+        }
 
         return NextResponse.json({
             success: true,

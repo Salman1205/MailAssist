@@ -7,6 +7,7 @@ import { getCurrentUser } from './session';
 import { supabase } from './supabase';
 import { classifyTicketToDepartmentAsync } from './tickets';
 import { isAIAutomationEnabled } from './ai-config';
+import { countOutcomes, EMPTY_TOTALS, type ClassifyBlockedReason, type ClassifyTotals } from './classify-summary';
 
 export interface AutoClassifyOptions {
     days?: number;
@@ -15,15 +16,14 @@ export interface AutoClassifyOptions {
     userEmail?: string | null; // Optional: explicitly provide userEmail for server-side calls
 }
 
-export async function runAutoClassify(options: AutoClassifyOptions = {}): Promise<{
-    processed: number;
+export async function runAutoClassify(options: AutoClassifyOptions = {}): Promise<ClassifyTotals & {
     success: number;
-    failed: number;
+    reason?: ClassifyBlockedReason;
 }> {
     try {
         if (!isAIAutomationEnabled()) {
             console.log('[Auto-Classify] AI automation disabled via AI_AUTOMATION_ENABLED=false');
-            return { processed: 0, success: 0, failed: 0 };
+            return { ...EMPTY_TOTALS, success: 0, reason: 'ai_disabled' };
         }
 
         // Try to get current user, but allow server-side calls without user context
@@ -126,11 +126,7 @@ export async function runAutoClassify(options: AutoClassifyOptions = {}): Promis
 
         if (!tickets || tickets.length === 0) {
             console.log('[Auto-Classify] No unclassified tickets found to process');
-            return {
-                processed: 0,
-                success: 0,
-                failed: 0,
-            };
+            return { ...EMPTY_TOTALS, success: 0 };
         }
 
         console.log(`[Auto-Classify] Found ${tickets.length} unclassified tickets to process`);
@@ -142,11 +138,7 @@ export async function runAutoClassify(options: AutoClassifyOptions = {}): Promis
 
         if (!departments || departments.length === 0) {
             console.log('[Auto-Classify] No departments configured, skipping classification. User needs to create departments first.');
-            return {
-                processed: 0,
-                success: 0,
-                failed: 0,
-            };
+            return { ...EMPTY_TOTALS, success: 0, reason: 'no_departments' };
         }
 
         console.log(`[Auto-Classify] Found ${departments.length} departments, proceeding with classification`);
@@ -182,14 +174,9 @@ export async function runAutoClassify(options: AutoClassifyOptions = {}): Promis
             })
         );
 
-        const successCount = results.filter(r => r.status === 'fulfilled').length;
-        const failCount = results.filter(r => r.status === 'rejected').length;
+        const totals = countOutcomes(results.map(r => (r.status === 'fulfilled' ? r.value : 'failed')));
 
-        return {
-            processed: tickets.length,
-            success: successCount,
-            failed: failCount,
-        };
+        return { ...totals, success: totals.processed - totals.failed };
     } catch (error) {
         console.error('[Auto-Classify] Error:', error);
         throw error;

@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import type { ClassifyOutcome } from './classify-summary';
 import { getCurrentUserEmail } from './storage';
 import { extractDisplayName } from './personalize-template';
 import { isAIAutomationEnabled } from './ai-config';
@@ -265,11 +266,11 @@ export async function classifyTicketToDepartmentAsync(
   userEmail: string | null,
   customerEmail?: string | null,
   threadId?: string | null
-): Promise<void> {
+): Promise<ClassifyOutcome> {
   try {
     if (!isAIAutomationEnabled()) {
       console.log('[Ticket] AI automation disabled, skipping ticket classification');
-      return;
+      return 'skipped';
     }
 
     // 1) QUICK CHECK: Skip if already classified (save costs)
@@ -282,7 +283,7 @@ export async function classifyTicketToDepartmentAsync(
       
       if (existing?.department_id || (existing?.classification_confidence !== null && existing?.classification_confidence !== undefined)) {
         console.log(`[Ticket] Ticket ${ticketId} already has classification (${existing.classification_confidence}%), skipping.`);
-        return;
+        return 'skipped';
       }
     }
 
@@ -297,7 +298,7 @@ export async function classifyTicketToDepartmentAsync(
     const aiSettings = await getAccountAISettings(scopeEmail, businessId);
     if (!aiSettings.enable_auto_classify) {
       console.log('[Ticket] Auto-classify disabled in admin settings, skipping classification');
-      return;
+      return 'skipped';
     }
 
     // Get all departments for this account
@@ -306,7 +307,7 @@ export async function classifyTicketToDepartmentAsync(
 
     if (!departments || departments.length === 0) {
       console.log('[Ticket] No departments configured, skipping classification');
-      return;
+      return 'skipped';
     }
 
     // Get OpenAI API key for classification
@@ -315,7 +316,7 @@ export async function classifyTicketToDepartmentAsync(
 
     if (!openaiApiKey) {
       console.warn('[Ticket] OPENAI_API_KEY not configured, skipping AI classification');
-      return;
+      return 'skipped';
     }
 
     // === ENHANCED CONTEXT: Sender Domain ===
@@ -393,31 +394,36 @@ export async function classifyTicketToDepartmentAsync(
 
     // Update ticket with department assignment
     if (result.departmentId) {
-      await supabase
-        ?.from('tickets')
+      const { error: updateError } = await supabase!
+        .from('tickets')
         .update({
           department_id: result.departmentId,
           classification_confidence: result.confidence,
           updated_at: new Date().toISOString(),
         })
         .eq('id', ticketId);
+      if (updateError) throw updateError;
 
       console.log(`[Ticket] Assigned ticket ${ticketId} to department ${result.departmentName} (${result.confidence}% confidence)`);
+      return 'classified';
     } else {
       // Store classification attempt even if no department matched
-      await supabase
-        ?.from('tickets')
+      const { error: updateError } = await supabase!
+        .from('tickets')
         .update({
           classification_confidence: result.confidence,
           updated_at: new Date().toISOString(),
         })
         .eq('id', ticketId);
+      if (updateError) throw updateError;
 
       console.log(`[Ticket] Ticket ${ticketId} left unclassified (low confidence: ${result.confidence}%)`);
+      return 'unmatched';
     }
   } catch (error) {
     console.error('[Ticket] Error in async department classification:', error);
     // Don't throw - this is a background task and shouldn't break ticket creation
+    return 'failed';
   }
 }
 

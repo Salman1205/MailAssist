@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
+import LegalFooter from '@/components/legal-footer'
 
 export default function Error({
     error,
@@ -26,6 +27,7 @@ export default function Error({
                     <button className="err-btn err-btn-ghost" onClick={() => (window.location.href = '/')}>Go to inbox</button>
                 </div>
             </div>
+            <LegalFooter className="absolute inset-x-0 bottom-0" />
         </div>
     )
 }

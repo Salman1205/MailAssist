@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { runAutoClassify } from '@/lib/auto-classify';
 import { getCurrentUserIdFromRequest, requirePermission } from '@/lib/permissions';
 import { checkRateLimit, getRequestIdentity } from '@/lib/rate-limit';
+import { addTotals, describeClassifyRun, EMPTY_TOTALS, type ClassifyBlockedReason } from '@/lib/classify-summary';
 
 const DEFAULT_BATCH_SIZE = 5;
 const MAX_BATCH_SIZE = 10;
@@ -23,7 +24,7 @@ export async function POST(request: NextRequest) {
         const limiter = checkRateLimit(`backfill:${userId}:${requestIp}`, 4, 10 * 60 * 1000);
         if (!limiter.allowed) {
             return NextResponse.json(
-                { error: 'Rate limit exceeded. Please wait before running backfill again.' },
+                { error: 'Auto-Classify was run several times recently. Please wait a few minutes and try again.' },
                 { status: 429 }
             );
         }
@@ -36,9 +37,9 @@ export async function POST(request: NextRequest) {
             Math.max(parseInt(String(body.limit || DEFAULT_BATCH_SIZE), 10) || DEFAULT_BATCH_SIZE, 1),
             MAX_BATCH_SIZE
         );
-        let totalProcessed = 0;
-        let totalSuccess = 0;
-        let totalFailed = 0;
+        let totals = EMPTY_TOTALS;
+        let reason: ClassifyBlockedReason | undefined;
+        let more = false;
         let batchCount = 0;
 
         // Loop until no more tickets to process (or hit safety limit)
@@ -51,9 +52,9 @@ export async function POST(request: NextRequest) {
                 limit: batchSize,
             });
 
-            totalProcessed += result.processed;
-            totalSuccess += result.success;
-            totalFailed += result.failed;
+            totals = addTotals(totals, result);
+            reason = result.reason;
+            more = result.processed === batchSize;
 
             console.log(`[Backfill] Batch ${batchCount} complete: processed=${result.processed}`);
 
@@ -63,17 +64,20 @@ export async function POST(request: NextRequest) {
                 break;
             }
 
+            // Failed and skipped tickets stay in the queue, so another batch would
+            // only pick the same ones up again and count them twice.
+            if (result.failed + result.skipped > 0) break;
+
             // Small delay between batches to avoid overwhelming the system
             await new Promise(resolve => setTimeout(resolve, 500));
         }
 
-        console.log(`[Backfill] Auto-classify completed: ${totalProcessed} total tickets in ${batchCount} batches`);
+        console.log(`[Backfill] Auto-classify completed: ${totals.processed} total tickets in ${batchCount} batches`);
 
         return NextResponse.json({
-            message: `Processed ${totalProcessed} tickets in ${batchCount} batch(es).`,
-            processed: totalProcessed,
-            success: totalSuccess,
-            failed: totalFailed,
+            message: describeClassifyRun(totals, { days, more, reason }),
+            ...totals,
+            success: totals.processed - totals.failed,
             batches: batchCount,
         });
     } catch (error) {

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo } from "react"
 import { Button } from "@/components/ui/button"
-import { useRouter, usePathname, useSearchParams } from "next/navigation"
+import { usePathname } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent } from "@/components/ui/card"
@@ -193,22 +193,19 @@ export default function TicketsView({ currentUserId, currentUserRole, globalSear
   const [temporarilyHiddenIds, setTemporarilyHiddenIds] = useState<Set<string>>(new Set())
 
   // URL Synchronization
-  const router = useRouter()
   const pathname = usePathname()
-  const searchParams = useSearchParams()
 
-  // Sync URL with selected ticket
+  // Mirror the selected ticket into the URL. Runs only when the selection changes
+  // and reads the live URL, so a deep link arriving from outside is never overwritten.
+  const hadSelectionRef = useRef(false)
   useEffect(() => {
-    // Determine the current ticket ID in the URL
-    const urlTicketId = searchParams.get('ticketId')
     const currentTicketId = selectedTicket?.id
+    // Nothing selected yet: leave a pending ?ticketId= for the deep-link effect
+    if (!currentTicketId && !hadSelectionRef.current) return
+    hadSelectionRef.current = true
 
-    // If they match, do nothing (avoid loop)
-    if (urlTicketId === currentTicketId) return
-    if (!urlTicketId && !currentTicketId) return
-
-    // Create new search params
-    const params = new URLSearchParams(searchParams.toString())
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('ticketId') === (currentTicketId ?? null)) return
 
     if (currentTicketId) {
       params.set('ticketId', currentTicketId)
@@ -216,11 +213,12 @@ export default function TicketsView({ currentUserId, currentUserRole, globalSear
       params.delete('ticketId')
     }
 
-    // Update URL without full page reload
-    // replace: true prevents growing history stack for every selection
-    router.replace(`${pathname}?${params.toString()}`, { scroll: false })
-
-  }, [selectedTicket?.id, pathname, router, searchParams])
+    // Update the URL in place. router.replace() makes a server round trip, and when
+    // it landed after the user had clicked away, the ticketId in the URL pulled
+    // them back to Tickets. replaceState still updates useSearchParams().
+    const query = params.toString()
+    window.history.replaceState(null, '', query ? `${pathname}?${query}` : pathname)
+  }, [selectedTicket?.id, pathname])
 
   // Clear global search on unmount
   // DISABLED: This causes issues if the component remounts (e.g. key change) while searching,
@@ -1265,37 +1263,6 @@ export default function TicketsView({ currentUserId, currentUserRole, globalSear
   const fetchTicketsRef = useRef(fetchTickets)
   useEffect(() => { fetchTicketsRef.current = fetchTickets }, [fetchTickets])
 
-  // Prefetch closed tickets in background for instant tab switching
-  // We do this once (per filter profile) so that when the user first clicks "Closed"
-  // we can show cached results immediately instead of an empty state.
-  useEffect(() => {
-    if (ticketCache.current["closed"].length > 0) return
-    if (
-      activeSearchQuery ||
-      statusFilter !== "all" ||
-      assigneeFilter !== "all" ||
-      departmentFilter !== "all" ||
-      tagsFilter !== "all"
-    ) {
-      // Don't eagerly prefetch when user has heavy filters/search applied
-      return
-    }
-
-    const prefetchTimer = setTimeout(() => {
-      console.log("[Tickets] Prefetching closed tickets for fast Closed tab")
-      fetchTickets({
-        silent: true,
-        pageNum: 1,
-        limit: 200,
-        forceTab: "closed",
-      }).catch(() => {
-        // Ignore errors in prefetch - it's just a background optimization
-      })
-    }, 200)
-
-    return () => clearTimeout(prefetchTimer)
-  }, [activeSearchQuery, statusFilter, assigneeFilter, departmentFilter, tagsFilter, fetchTickets])
-
   // Listen for refresh flag from email-list (when unspamming emails)
   useEffect(() => {
     const handleStorageChange = (e: StorageEvent) => {
@@ -1426,7 +1393,9 @@ export default function TicketsView({ currentUserId, currentUserRole, globalSear
     }
   }
 
-  // Prefetch closed tickets for instant switching
+  // Prefetch closed tickets for instant switching. This must not go through
+  // fetchTickets(): that bumps fetchIdRef, which discards the main list response
+  // still in flight and leaves the page showing "No tickets yet".
   useEffect(() => {
     // Wait for initial load
     if (loading) return
@@ -1440,7 +1409,7 @@ export default function TicketsView({ currentUserId, currentUserRole, globalSear
     const limit = 200
     const url = `/api/tickets?_=${timestamp}&status=closed&page=1&limit=${limit}`
 
-    fetch(url, { priority: 'low' } as any)
+    fetch(url, { priority: 'low', headers: currentUserId ? { 'x-user-id': currentUserId } : {} } as RequestInit)
       .then(res => res.ok ? res.json() : null)
       .then(data => {
         if (data && data.tickets) {
@@ -1772,6 +1741,7 @@ export default function TicketsView({ currentUserId, currentUserRole, globalSear
   // when the navigation target (initialTicketId / ticketNavKey) changes,
   // or when the user context changes. This prevents the page from
   // randomly re-selecting the URL ticket on every polling cycle.
+  const hasTickets = tickets.length > 0
   useEffect(() => {
     if (!initialTicketId) return
 
@@ -1787,30 +1757,15 @@ export default function TicketsView({ currentUserId, currentUserRole, globalSear
       return
     }
 
-    const currentTickets = ticketsRef.current
-    if (!currentTickets.length) {
-      // Tickets not loaded yet — wait for them by watching a "tickets loaded"
-      // signal instead of depending on the tickets array directly.
-      // The ticketNavKey reset + this effect will re-run when ticketNavKey changes.
-      // If tickets aren't available on first run, set a short retry:
-      const retryId = setTimeout(() => {
-        const t = ticketsRef.current
-        if (!t.length || initialSelectHandledRef.current) return
-        const match = t.find(ticket => ticket.id === initialTicketId)
-        if (!match) return
-        initialSelectHandledRef.current = true // Set SYNCHRONOUSLY before any async work
-        let targetTab: typeof activeTab = 'open'
-        if (match.status === 'closed') targetTab = 'closed'
-        else if (match.assigneeUserId === currentUserId) targetTab = 'assigned'
-        else if (!match.assigneeUserId) targetTab = 'unassigned'
-        setActiveTab(targetTab)
-        setTimeout(() => {
-          setSelectedTicket(match)
-          setSelectedTicketIds(new Set([match.id]))
-        }, 150)
-      }, 500)
-      return () => clearTimeout(retryId)
+    // The URL is only echoing a ticket that is already open: nothing to select
+    if (selectedTicketIdRef.current === initialTicketId) {
+      initialSelectHandledRef.current = true
+      return
     }
+
+    // Not loaded yet: hasTickets re-runs this effect when the list arrives
+    const currentTickets = ticketsRef.current
+    if (!currentTickets.length) return
 
     const match = currentTickets.find(t => t.id === initialTicketId)
     if (!match) {
@@ -1830,11 +1785,13 @@ export default function TicketsView({ currentUserId, currentUserRole, globalSear
 
     // Small delay to let the tab switch render before selecting the ticket
     setTimeout(() => {
+      // Skip if the user has moved to another ticket or page meanwhile
+      if (new URLSearchParams(window.location.search).get('ticketId') !== initialTicketId) return
       setSelectedTicket(match)
       setSelectedTicketIds(new Set([match.id]))
     }, 150)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialTicketId, currentUserId, ticketNavKey]) // NO tickets here — use ticketsRef instead
+  }, [initialTicketId, currentUserId, ticketNavKey, hasTickets]) // NO tickets here — use ticketsRef instead
 
   // Close quick replies sidebar and refetch when user changes or logs out
   useEffect(() => {
@@ -3562,17 +3519,6 @@ ${latestMsg.body || ""}
     customDateStart,
     customDateEnd,
   ])
-
-  // Trigger fetch when filters change (fetchTickets dependency changes)
-  useEffect(() => {
-    // Prevent double-fetch on mount/initial render by checking mount ref?
-    // Actually, we want to fetch on mount.
-    // But we want to know WHICH dependency changed.
-    console.log('[Tickets] Filter/Dependency change detected, triggering fetch. ActiveTab:', activeTab)
-    fetchTickets({ pageNum: 1 })
-  }, [fetchTickets])
-
-
 
   // Prefetch next/prev tickets for instant navigation
   useEffect(() => {

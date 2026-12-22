@@ -7,6 +7,7 @@ import BusinessRegistrationForm from "@/components/auth/business-registration-fo
 import LoginForm from "@/components/auth/login-form"
 import OTPVerification from "@/components/auth/otp-verification"
 import PersonalRegistrationForm from "@/components/auth/personal-registration-form"
+import LegalFooter from "@/components/legal-footer"
 
 type ViewType = "landing" | "login" | "register" | "verify-otp" | "register-personal"
 
@@ -24,6 +25,7 @@ function AuthFrame({ children }: { children: React.ReactNode }) {
         <span className="auth-word">MailAssist</span>
       </a>
       <main className="auth-center">{children}</main>
+      <LegalFooter className="relative z-[2]" />
     </div>
   )
 }

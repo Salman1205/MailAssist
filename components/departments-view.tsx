@@ -31,6 +31,7 @@ import {
     Sparkles,
 } from "lucide-react"
 import { useToast } from "@/components/ui/use-toast"
+import AssignUsersDialog from "@/components/assign-users-dialog"
 import {
     Select,
     SelectContent,
@@ -48,13 +49,6 @@ interface Department {
     updatedAt: string
 }
 
-interface User {
-    userId: string
-    name: string
-    email: string
-    role: string
-}
-
 interface DepartmentsViewProps {
     currentUser?: { id: string; name: string; role: string; business_id?: string } | null
 }
@@ -69,7 +63,6 @@ export default function DepartmentsView({ currentUser }: DepartmentsViewProps) {
     const [assignDialogOpen, setAssignDialogOpen] = useState(false)
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
     const [selectedDepartment, setSelectedDepartment] = useState<Department | null>(null)
-    const [departmentUsers, setDepartmentUsers] = useState<User[]>([])
     const [actionLoading, setActionLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
     const [success, setSuccess] = useState<string | null>(null)
@@ -196,6 +189,7 @@ export default function DepartmentsView({ currentUser }: DepartmentsViewProps) {
 
     const handleSmartBackfill = async () => {
         setBackfilling(true)
+        setSuccess(null)
         try {
             // First fetch the user's saved days setting
             let days = 30
@@ -220,8 +214,8 @@ export default function DepartmentsView({ currentUser }: DepartmentsViewProps) {
             if (!response.ok) throw new Error(data.error || 'Backfill failed')
 
             toast({
-                title: "Smart Backfill Complete",
-                description: data.message || `Processed ${data.processed} tickets in ${data.batches} batch(es)`,
+                title: "Auto-Classify finished",
+                description: data.message,
                 variant: "default"
             })
 
@@ -233,8 +227,8 @@ export default function DepartmentsView({ currentUser }: DepartmentsViewProps) {
         } catch (error) {
             console.error('Backfill error:', error)
             toast({
-                title: "Backfill Failed",
-                description: "Could not auto-classify tickets.",
+                title: "Auto-Classify failed",
+                description: error instanceof Error ? error.message : "Could not auto-classify tickets.",
                 variant: "destructive"
             })
         } finally {
@@ -249,18 +243,8 @@ export default function DepartmentsView({ currentUser }: DepartmentsViewProps) {
         setEditDialogOpen(true)
     }
 
-    const openAssignDialog = async (dept: Department) => {
+    const openAssignDialog = (dept: Department) => {
         setSelectedDepartment(dept)
-        // Load users for this department
-        try {
-            const response = await fetch(`/api/departments/${dept.id}/users`)
-            if (response.ok) {
-                const data = await response.json()
-                setDepartmentUsers(data.users || [])
-            }
-        } catch (err) {
-            console.error("Error loading department users:", err)
-        }
         setAssignDialogOpen(true)
     }
 
@@ -299,7 +283,7 @@ export default function DepartmentsView({ currentUser }: DepartmentsViewProps) {
                             ) : (
                                 <Sparkles className="mr-2 h-4 w-4" />
                             )}
-                            Auto-Classify
+                            {backfilling ? "Classifying…" : "Auto-Classify"}
                         </Button>
                     )}
 
@@ -384,6 +368,12 @@ export default function DepartmentsView({ currentUser }: DepartmentsViewProps) {
                     )}
                 </div>
             </div>
+
+            {backfilling && (
+                <p role="status" className="text-sm text-slate-400">
+                    Classifying unsorted tickets. This can take up to a minute.
+                </p>
+            )}
 
             {success && (
                 <Alert className="bg-green-500/10 border-green-500/20 text-green-400 animate-in slide-in-from-top-4 duration-500 rounded-2xl p-4">
@@ -547,32 +537,16 @@ export default function DepartmentsView({ currentUser }: DepartmentsViewProps) {
                 </DialogContent>
             </Dialog>
 
-            {/* Assign Users Dialog - Placeholder */}
-            <Dialog open={assignDialogOpen} onOpenChange={setAssignDialogOpen}>
-                <DialogContent className="bg-slate-900/95 border-slate-800 backdrop-blur-2xl sm:max-w-md rounded-3xl">
-                    <DialogHeader>
-                        <DialogTitle className="text-2xl font-bold text-white">Assign Users</DialogTitle>
-                        <DialogDescription className="text-slate-400 text-base">
-                            Manage user assignments for {selectedDepartment?.name}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <div className="py-4">
-                        <p className="text-slate-400 text-sm">
-                            {departmentUsers.length > 0 ? (
-                                <span>{departmentUsers.length} user(s) assigned to this department</span>
-                            ) : (
-                                <span>No users assigned yet</span>
-                            )}
-                        </p>
-                        {/* TODO: Add user multi-select component */}
-                    </div>
-                    <DialogFooter>
-                        <Button variant="ghost" onClick={() => setAssignDialogOpen(false)} className="text-slate-400 hover:text-white hover:bg-white/5 rounded-xl px-6">
-                            Close
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            <AssignUsersDialog
+                department={selectedDepartment}
+                open={assignDialogOpen}
+                canEdit={currentUser?.role === 'admin'}
+                onOpenChange={setAssignDialogOpen}
+                onSaved={(message) => {
+                    if (message) setSuccess(message)
+                    loadDepartments()
+                }}
+            />
 
             {/* Delete Confirmation Dialog */}
             <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
