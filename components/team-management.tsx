@@ -746,14 +746,16 @@ export default function TeamManagementView({ currentUser }: TeamManagementViewPr
                       </div>
                       {canManage && isBusinessAccount && member.id !== currentUser?.id && (
                         <div className="flex gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 text-xs rounded-lg text-slate-400 hover:text-white hover:bg-white/5"
-                            onClick={() => handleEditDepartments(member)}
-                          >
-                            Edit Access
-                          </Button>
+                          {effectiveRole === 'admin' && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 text-xs rounded-lg text-slate-400 hover:text-white hover:bg-white/5"
+                              onClick={() => handleEditDepartments(member)}
+                            >
+                              Edit Access
+                            </Button>
+                          )}
                           <Button
                             variant="ghost"
                             size="sm"
